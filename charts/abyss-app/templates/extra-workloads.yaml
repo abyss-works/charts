@@ -34,9 +34,17 @@ spec:
       app: {{ $fullName }}
   template:
     metadata:
+      {{- $podLabels := fromYaml (include "abyss-app.labels" $) }}
+      {{- $_ := set $podLabels "app.kubernetes.io/component" ($w.component | default "extra") }}
+      {{- if $w.dbClient }}
+      {{- $_ := set $podLabels "abyssworks.dev/db-client" "true" }}
+      {{- end }}
+      {{- range $k, $v := $w.podLabels }}
+      {{- $_ := set $podLabels $k $v }}
+      {{- end }}
+      {{- $_ := set $podLabels "app" $fullName }}
       labels:
-        {{- include "abyss-app.labels" $ | nindent 8 }}
-        app: {{ $fullName }}
+        {{- toYaml $podLabels | nindent 8 }}
     spec:
       automountServiceAccountToken: {{ hasKey $w "automountServiceAccountToken" | ternary $w.automountServiceAccountToken $.Values.automountServiceAccountToken }}
       priorityClassName: {{ $w.priorityClassName | default (include "abyss-app.priorityClassName" $) }}

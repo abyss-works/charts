@@ -27,6 +27,15 @@
       "type": "integer",
       "minimum": 0
     },
+    "dbClient": {
+      "type": ["boolean", "null"]
+    },
+    "podLabels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
     "image": {
       "type": "object",
       "required": ["repository", "tag"],
@@ -266,6 +275,15 @@
           "timeoutSeconds": {
             "type": "integer",
             "minimum": 1
+          },
+          "dbClient": {
+            "type": "boolean"
+          },
+          "podLabels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       }
@@ -286,6 +304,19 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 65535
+          },
+          "component": {
+            "type": "string",
+            "minLength": 1
+          },
+          "dbClient": {
+            "type": "boolean"
+          },
+          "podLabels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       }

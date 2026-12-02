@@ -29,8 +29,19 @@ spec:
       backoffLimit: {{ $job.backoffLimit | default 0 }}
       template:
         metadata:
+          {{- $jobName := $job.name | default $name }}
+          {{- $jobAppLabel := printf "%s-%s" $.Values.app $jobName | trunc 63 | trimSuffix "-" }}
+          {{- $podLabels := fromYaml (include "abyss-app.labels" $) }}
+          {{- $_ := set $podLabels "app" $jobAppLabel }}
+          {{- $_ := set $podLabels "app.kubernetes.io/component" "cronjob" }}
+          {{- if $job.dbClient }}
+          {{- $_ := set $podLabels "abyssworks.dev/db-client" "true" }}
+          {{- end }}
+          {{- range $k, $v := $job.podLabels }}
+          {{- $_ := set $podLabels $k $v }}
+          {{- end }}
           labels:
-            {{- include "abyss-app.labels" $ | nindent 12 }}
+            {{- toYaml $podLabels | nindent 12 }}
         spec:
           automountServiceAccountToken: false
           priorityClassName: {{ $job.priorityClassName | default "batch-low" }}
