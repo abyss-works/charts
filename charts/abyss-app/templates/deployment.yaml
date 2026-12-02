@@ -16,12 +16,23 @@ spec:
       {{- include "abyss-app.selectorLabels" . | nindent 6 }}
   template:
     metadata:
+      {{- $podLabels := fromYaml (include "abyss-app.labels" .) }}
+      {{- $_ := set $podLabels "app.kubernetes.io/component" "app" }}
+      {{- $dbClient := .Values.database.cnpg.enabled }}
+      {{- if and (hasKey .Values "dbClient") (not (kindIs "invalid" .Values.dbClient)) }}
+      {{- $dbClient = .Values.dbClient }}
+      {{- end }}
+      {{- if $dbClient }}
+      {{- $_ := set $podLabels "abyssworks.dev/db-client" "true" }}
+      {{- end }}
+      {{- range $k, $v := .Values.podLabels }}
+      {{- $_ := set $podLabels $k $v }}
+      {{- end }}
+      {{- range $k, $v := (fromYaml (include "abyss-app.selectorLabels" .)) }}
+      {{- $_ := set $podLabels $k $v }}
+      {{- end }}
       labels:
-        {{- include "abyss-app.labels" . | nindent 8 }}
-        {{- include "abyss-app.selectorLabels" . | nindent 8 }}
-        {{- with .Values.podLabels }}
-        {{- toYaml . | nindent 8 }}
-        {{- end }}
+        {{- toYaml $podLabels | nindent 8 }}
     spec:
       automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
       priorityClassName: {{ include "abyss-app.priorityClassName" . }}

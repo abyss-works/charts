@@ -24,7 +24,25 @@ Charts are versioned independently using per-chart Git tags:
 <chart-name>-vX.Y.Z
 ```
 
-Example: `abyss-app-v0.1.0`
+Example: `abyss-app-v0.1.1`
+
+### `0.x` Versioning Policy
+
+- `0.(Y+1).0`: Breaking changes or adding a new resource module.
+- `0.Y.(Z+1)`: Backward-compatible label, field, or bug-fix updates.
+
+## Pod Role Labels (`abyss-app`)
+
+`abyss-app` applies standardized pod labels for workload classification and network policy targeting without altering immutable Deployment selectors:
+
+| Workload | `app.kubernetes.io/component` | `abyssworks.dev/db-client: "true"` |
+| --- | --- | --- |
+| Primary Deployment | `app` | Applied when `dbClient: true`, or when `dbClient` is unset (`null`) and `database.cnpg.enabled: true` |
+| `extraWorkloads.<name>` | `<entry>.component` (default `extra`) | Applied only when `<entry>.dbClient: true` (default `false`) |
+| `cronJobs.<name>` | `cronjob` | Applied only when `<entry>.dbClient: true` (default `false`) |
+
+- `podLabels` (`podLabels`, `extraWorkloads.<name>.podLabels`, `cronJobs.<name>.podLabels`) can add custom pod labels or override default role/DB labels.
+- Immutable selector labels (`selectorLabels` on the primary Deployment, `app: <app>-<name>` on `extraWorkloads`) are never overwritten.
 
 ## Argo CD Multi-Source Usage
 
@@ -44,7 +62,7 @@ spec:
   sources:
     - repoURL: https://github.com/abyss-works/charts
       path: charts/abyss-app
-      targetRevision: abyss-app-v0.1.0
+      targetRevision: abyss-app-v0.1.1
       helm:
         valueFiles:
           - $values/k8s/values-preview.yaml

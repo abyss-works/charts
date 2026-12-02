@@ -52,7 +52,13 @@ lifecycle:
         - -c
         - sleep 5
 
+# Optional override; when null (unset), follows database.cnpg.enabled.
+# When true, adds abyssworks.dev/db-client: "true" to the primary Deployment pods.
+dbClient: null
+
 selectorLabels: {}
+# Optional extra pod labels for the primary Deployment.
+# May override default role/DB labels; selectorLabels are always preserved.
 podLabels: {}
 strategy: {}
 
@@ -147,8 +153,13 @@ database:
       schedule: "0 0 18 * * *"
       backupOwnerReference: self
 
+# Optional CronJob map keyed by job name.
+# Supports optional dbClient (bool, default false) and podLabels (map[string]string).
 cronJobs: {}
 
+# Optional auxiliary Deployment/Service map keyed by workload name.
+# Supports optional component (string, default "extra"), dbClient (bool, default false),
+# and podLabels (map[string]string).
 extraWorkloads: {}
 
 configMaps: {}
