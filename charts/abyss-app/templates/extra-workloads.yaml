@@ -67,6 +67,10 @@ metadata:
   namespace: {{ include "abyss-app.namespace" $ }}
   labels:
     {{- include "abyss-app.labels" $ | nindent 4 }}
+  {{- with $w.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   replicas: {{ if not (kindIs "invalid" $w.replicas) }}{{ $w.replicas }}{{ else }}1{{ end }}
   {{- with $w.strategy }}
@@ -97,12 +101,20 @@ spec:
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- with $w.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- with $dnsCfg }}
       dnsConfig:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       {{- with $podSec }}
       securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $w.initContainers }}
+      initContainers:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:

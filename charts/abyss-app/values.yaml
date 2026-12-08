@@ -30,6 +30,7 @@ namespace:
 
 # Default when null: { kubernetes.io/hostname: oci-node }; set {} to disable.
 nodeSelector: null
+topologySpreadConstraints: []
 
 dnsConfig:
   options:
@@ -54,6 +55,8 @@ lifecycle: null
 # When true, adds abyssworks.dev/db-client: "true" to the primary Deployment pods.
 dbClient: null
 
+# Optional extra Deployment metadata annotations (e.g. secrets.infisical.com/auto-reload: "true").
+annotations: {}
 selectorLabels: {}
 # Optional extra pod labels for the primary Deployment.
 # May override default role/DB labels; selectorLabels are always preserved.
@@ -84,6 +87,11 @@ startupProbe: {}
 
 volumes: []
 volumeMounts: []
+initContainers: []
+
+networkPolicy:
+  sameNamespace:
+    enabled: true
 
 service:
   type: ClusterIP
@@ -152,7 +160,8 @@ cronJobs: {}
 
 # Optional auxiliary Deployment/Service map keyed by workload name.
 # Supports optional component (string, default "extra"), dbClient (bool, default false),
-# and podLabels (map[string]string).
+# annotations (map[string]string), podLabels (map[string]string), initContainers,
+# and topologySpreadConstraints.
 extraWorkloads: {}
 
 configMaps: {}

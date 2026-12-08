@@ -105,6 +105,12 @@
     "nodeSelector": {
       "type": ["object", "null"]
     },
+    "topologySpreadConstraints": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object"
+      }
+    },
     "dnsConfig": {
       "type": ["object", "null"]
     },
@@ -119,6 +125,12 @@
     },
     "dbClient": {
       "type": ["boolean", "null"]
+    },
+    "annotations": {
+      "type": ["object", "null"],
+      "additionalProperties": {
+        "type": "string"
+      }
     },
     "selectorLabels": {
       "type": ["object", "null"],
@@ -182,6 +194,27 @@
       "type": ["array", "null"],
       "items": {
         "type": "object"
+      }
+    },
+    "initContainers": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object"
+      }
+    },
+    "networkPolicy": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "sameNamespace": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": ["boolean", "null"]
+            }
+          }
+        }
       }
     },
     "service": {
@@ -587,6 +620,12 @@
           "dbClient": {
             "type": "boolean"
           },
+          "annotations": {
+            "type": ["object", "null"],
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
           "podLabels": {
             "type": ["object", "null"],
             "additionalProperties": {
@@ -673,6 +712,12 @@
           "nodeSelector": {
             "type": ["object", "null"]
           },
+          "topologySpreadConstraints": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object"
+            }
+          },
           "dnsConfig": {
             "type": ["object", "null"]
           },
@@ -696,6 +741,12 @@
           },
           "livenessProbe": {
             "type": ["object", "null"]
+          },
+          "initContainers": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object"
+            }
           },
           "volumeMounts": {
             "type": ["array", "null"],

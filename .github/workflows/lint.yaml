@@ -236,3 +236,39 @@ jobs:
             exit 1
           fi
           echo "OK [cron-custom-env-dedup]"
+
+          # 14. Deployment and extraWorkloads annotations, initContainers, topologySpreadConstraints
+          out=$(helm template ext-primary "${CHART}" -f "${PROD}" -s templates/deployment.yaml)
+          assert_contains "${out}" 'secrets.infisical.com/auto-reload: "true"' "primary-annotations"
+          assert_contains "${out}" "initContainers:" "primary-initContainers"
+          assert_contains "${out}" "name: migrate" "primary-initContainer-name"
+          assert_contains "${out}" "topologySpreadConstraints:" "primary-topologySpreadConstraints"
+          assert_contains "${out}" "topologyKey: kubernetes.io/hostname" "primary-topologyKey"
+          out=$(helm template ext-worker "${CHART}" -f "${PROD}" -s templates/extra-workloads.yaml \
+            --set extraWorkloads.admin.enabled=false \
+            --set-json 'extraWorkloads.worker.annotations={"secrets.infisical.com/auto-reload":"true"}' \
+            --set-json 'extraWorkloads.worker.initContainers=[{"name":"wait-db","image":"busybox:1.36","command":["true"]}]' \
+            --set-json 'extraWorkloads.worker.topologySpreadConstraints=[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway","labelSelector":{"matchLabels":{"app":"example-worker"}}}]')
+          assert_contains "${out}" 'secrets.infisical.com/auto-reload: "true"' "extra-annotations"
+          assert_contains "${out}" "initContainers:" "extra-initContainers"
+          assert_contains "${out}" "name: wait-db" "extra-initContainer-name"
+          assert_contains "${out}" "topologySpreadConstraints:" "extra-topologySpreadConstraints"
+          echo "OK [workload-extensions]"
+
+          # 15. Same-namespace NetworkPolicy default true, false omit, null preserves true
+          out=$(helm template np-default "${CHART}" -s templates/networkpolicy-same-namespace.yaml)
+          assert_contains "${out}" "kind: NetworkPolicy" "np-default-kind"
+          assert_contains "${out}" 'name: "example-same-namespace"' "np-default-name"
+          assert_contains "${out}" "podSelector: {}" "np-default-podselector"
+          out=$(helm template np-off "${CHART}" --set networkPolicy.sameNamespace.enabled=false)
+          assert_not_contains "${out}" "example-same-namespace" "np-disabled-omitted"
+          out=$(helm template np-null-enabled "${CHART}" -s templates/networkpolicy-same-namespace.yaml \
+            --set networkPolicy.sameNamespace.enabled=null)
+          assert_contains "${out}" 'name: "example-same-namespace"' "np-null-enabled-default-true"
+          out=$(helm template np-null-same "${CHART}" -s templates/networkpolicy-same-namespace.yaml \
+            --set networkPolicy.sameNamespace=null)
+          assert_contains "${out}" 'name: "example-same-namespace"' "np-null-same-default-true"
+          out=$(helm template np-null-root "${CHART}" -s templates/networkpolicy-same-namespace.yaml \
+            --set networkPolicy=null)
+          assert_contains "${out}" 'name: "example-same-namespace"' "np-null-root-default-true"
+          echo "OK [networkpolicy-same-namespace]"

@@ -5,6 +5,30 @@ image:
   repository: ghcr.io/abyss-works/example
   tag: "1.0.0"
 
+annotations:
+  secrets.infisical.com/auto-reload: "true"
+
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app: example
+
+initContainers:
+  - name: migrate
+    image: ghcr.io/abyss-works/example:1.0.0
+    command:
+      - /bin/sh
+      - -c
+      - echo "run migrations"
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - ALL
+
 ingresses:
   - name: ""
     path: /

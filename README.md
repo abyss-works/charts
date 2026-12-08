@@ -62,6 +62,17 @@ Rules:
 - Default HTTP-trigger CronJobs (`curlimages/curl:8.11.1`) run with `podSecurityContext` `runAsNonRoot: true`, `runAsUser: 100`, `runAsGroup: 101` (`curl_user`), and `seccompProfile.type: RuntimeDefault`.
 - `activeDeadlineSeconds` defaults to `timeoutSeconds + 60` for default curl jobs unless explicitly set (set `0` to omit).
 
+### Workload Extensions (`annotations`, `initContainers`, `topologySpreadConstraints`)
+
+- `annotations` (and `extraWorkloads.<name>.annotations`): Optional string map rendered into Deployment `metadata.annotations` (for example, `secrets.infisical.com/auto-reload: "true"`).
+- `initContainers` (and `extraWorkloads.<name>.initContainers`): Optional list of Kubernetes `Container` objects rendered into `spec.template.spec.initContainers`.
+- `topologySpreadConstraints` (and `extraWorkloads.<name>.topologySpreadConstraints`): Optional list of Kubernetes `TopologySpreadConstraint` objects rendered into `spec.template.spec.topologySpreadConstraints`.
+
+### Same-Namespace NetworkPolicy
+
+- `networkPolicy.sameNamespace.enabled` defaults to `true`, rendering a `<app>-same-namespace` `NetworkPolicy` that allows intra-namespace Ingress and Egress across all pods in the release namespace (`podSelector: {}`).
+- Set `networkPolicy.sameNamespace.enabled: false` to omit this `NetworkPolicy`. Setting `networkPolicy`, `networkPolicy.sameNamespace`, or `networkPolicy.sameNamespace.enabled` to `null` preserves the default (`true`).
+
 ## Pod Role Labels (`abyss-app`)
 
 `abyss-app` applies standardized pod labels for workload classification and network policy targeting without altering immutable Deployment selectors:
