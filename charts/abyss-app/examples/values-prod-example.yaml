@@ -1,0 +1,44 @@
+app: example
+environment: prod
+
+image:
+  repository: ghcr.io/abyss-works/example
+  tag: "1.0.0"
+
+ingresses:
+  - name: ""
+    path: /
+    serviceName: example
+  - name: admin
+    path: /admin
+    serviceName: example-admin
+
+database:
+  cnpg:
+    enabled: true
+    barman:
+      enabled: true
+    backup:
+      enabled: true
+
+cronJobs:
+  cleanup:
+    enabled: true
+    schedule: "0 19 * * *"
+    method: POST
+    path: /api/internal/cleanup
+    timeoutSeconds: 120
+    dbClient: false
+
+extraWorkloads:
+  worker:
+    enabled: true
+    component: worker
+    dbClient: true
+    lifecycle: {}
+    service:
+      enabled: false
+  admin:
+    enabled: true
+    port: 8080
+    component: admin

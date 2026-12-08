@@ -15,6 +15,9 @@ image:
   pullPolicy: IfNotPresent
 
 namespace:
+  create: true
+  prune: false
+  annotations: {}
   name: ""
   ingressLabel: traefik
   psa:
@@ -25,8 +28,8 @@ namespace:
     warn: restricted
     warnVersion: v1.36
 
-nodeSelector:
-  kubernetes.io/hostname: oci-node
+# Default when null: { kubernetes.io/hostname: oci-node }; set {} to disable.
+nodeSelector: null
 
 dnsConfig:
   options:
@@ -44,13 +47,8 @@ securityContext:
     drop:
       - ALL
 
-lifecycle:
-  preStop:
-    exec:
-      command:
-        - /bin/sh
-        - -c
-        - sleep 5
+# Default when null: { preStop: { exec: { command: ["/bin/sh", "-c", "sleep 5"] } } }; set {} to disable.
+lifecycle: null
 
 # Optional override; when null (unset), follows database.cnpg.enabled.
 # When true, adds abyssworks.dev/db-client: "true" to the primary Deployment pods.
@@ -76,19 +74,11 @@ resources:
     cpu: "1"
     memory: 1Gi
 
-readinessProbe:
-  httpGet:
-    path: /api/health
-    port: 3000
-  periodSeconds: 10
-  timeoutSeconds: 5
+# Default when null: { httpGet: { path: /api/health, port: <service.targetPort> }, periodSeconds: 10, timeoutSeconds: 5 }; set {} to disable.
+readinessProbe: null
 
-livenessProbe:
-  tcpSocket:
-    port: 3000
-  periodSeconds: 20
-  timeoutSeconds: 5
-  failureThreshold: 6
+# Default when null: { tcpSocket: { port: <service.targetPort> }, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 6 }; set {} to disable.
+livenessProbe: null
 
 startupProbe: {}
 
@@ -102,6 +92,7 @@ service:
 
 ingress:
   enabled: true
+  # Targets clusters where the ingress controller consumes the nginx IngressClass; set "" to omit ingressClassName.
   className: nginx
   host: ""
   annotations: {}
@@ -131,8 +122,8 @@ database:
     priorityClassName: app-infra
     storageClass: local-path
     size: 10Gi
-    nodeSelector:
-      kubernetes.io/hostname: oci-node
+    # Default when null: { kubernetes.io/hostname: oci-node }; set {} to disable.
+    nodeSelector: null
     resources:
       requests:
         cpu: 100m
@@ -144,16 +135,18 @@ database:
     secretName: ""
     prune: false
     barman:
-      enabled: true
+      enabled: false
       pluginName: barman-cloud.cloudnative-pg.io
       objectName: ""
     backup:
-      enabled: true
+      enabled: false
       name: ""
       schedule: "0 0 18 * * *"
       backupOwnerReference: self
 
 # Optional CronJob map keyed by job name.
+# The default curlimages/curl:8.11.1 image uses runAsUser: 100 / runAsGroup: 101 (curl_user)
+# and sets activeDeadlineSeconds = timeoutSeconds + 60 unless overridden.
 # Supports optional dbClient (bool, default false) and podLabels (map[string]string).
 cronJobs: {}
 

@@ -1,37 +1,81 @@
+{{- $defaultNodeSel := dict }}
+{{- if kindIs "invalid" .Values.nodeSelector }}
+{{- $defaultNodeSel = fromYaml (include "abyss-app.defaultNodeSelector" .) }}
+{{- else if kindIs "map" .Values.nodeSelector }}
+{{- $defaultNodeSel = .Values.nodeSelector }}
+{{- end }}
+{{- $defaultLifecycle := dict }}
+{{- if kindIs "invalid" .Values.lifecycle }}
+{{- $defaultLifecycle = fromYaml (include "abyss-app.defaultLifecycle" .) }}
+{{- else if kindIs "map" .Values.lifecycle }}
+{{- $defaultLifecycle = .Values.lifecycle }}
+{{- end }}
 {{- range $name, $w := .Values.extraWorkloads }}
+{{- if kindIs "map" $w }}
 {{- $enabled := true }}
-{{- if hasKey $w "enabled" }}
+{{- if and (hasKey $w "enabled") (not (kindIs "invalid" $w.enabled)) }}
 {{- $enabled = $w.enabled }}
 {{- end }}
 {{- if $enabled }}
-{{- $fullName := printf "%s-%s" $.Values.app $name }}
+{{- $fullName := printf "%s-%s" $.Values.app $name | trunc 63 | trimSuffix "-" }}
 {{- $port := $w.port | default 8080 }}
+{{- $portName := $w.portName | default "http" }}
 {{- $svcCfg := $w.service | default dict }}
+{{- $svcEnabled := true }}
+{{- if and (hasKey $svcCfg "enabled") (not (kindIs "invalid" $svcCfg.enabled)) }}
+{{- $svcEnabled = $svcCfg.enabled }}
+{{- end }}
 {{- $svcPort := $svcCfg.port | default 80 }}
 {{- $svcTargetPort := $svcCfg.targetPort | default $port }}
 {{- $imgCfg := $w.image | default dict }}
 {{- $imgRepo := $imgCfg.repository | default (printf "%s-%s" $.Values.image.repository $name) }}
 {{- $imgTag := $imgCfg.tag | default $.Values.image.tag }}
 {{- $imgPullPolicy := $imgCfg.pullPolicy | default $.Values.image.pullPolicy }}
-{{- $nodeSel := $w.nodeSelector | default $.Values.nodeSelector }}
-{{- $dnsCfg := $w.dnsConfig | default $.Values.dnsConfig }}
-{{- $podSec := $w.podSecurityContext | default $.Values.podSecurityContext }}
-{{- $contSec := $w.securityContext | default $.Values.securityContext }}
-{{- $lifecycle := $w.lifecycle | default $.Values.lifecycle }}
-{{- $resources := $w.resources | default (dict "requests" (dict "cpu" "10m" "memory" "16Mi") "limits" (dict "cpu" "200m" "memory" "64Mi")) }}
+{{- $automount := $.Values.automountServiceAccountToken }}
+{{- if and (hasKey $w "automountServiceAccountToken") (not (kindIs "invalid" $w.automountServiceAccountToken)) }}
+{{- $automount = $w.automountServiceAccountToken }}
+{{- end }}
+{{- $nodeSel := $defaultNodeSel }}
+{{- if and (hasKey $w "nodeSelector") (kindIs "map" $w.nodeSelector) }}
+{{- $nodeSel = $w.nodeSelector }}
+{{- end }}
+{{- $dnsCfg := $.Values.dnsConfig | default dict }}
+{{- if and (hasKey $w "dnsConfig") (kindIs "map" $w.dnsConfig) }}
+{{- $dnsCfg = $w.dnsConfig }}
+{{- end }}
+{{- $podSec := $.Values.podSecurityContext | default dict }}
+{{- if and (hasKey $w "podSecurityContext") (kindIs "map" $w.podSecurityContext) }}
+{{- $podSec = $w.podSecurityContext }}
+{{- end }}
+{{- $contSec := $.Values.securityContext | default dict }}
+{{- if and (hasKey $w "securityContext") (kindIs "map" $w.securityContext) }}
+{{- $contSec = $w.securityContext }}
+{{- end }}
+{{- $lifecycle := $defaultLifecycle }}
+{{- if and (hasKey $w "lifecycle") (kindIs "map" $w.lifecycle) }}
+{{- $lifecycle = $w.lifecycle }}
+{{- end }}
+{{- $resources := dict "requests" (dict "cpu" "10m" "memory" "16Mi") "limits" (dict "cpu" "200m" "memory" "64Mi") }}
+{{- if and (hasKey $w "resources") (kindIs "map" $w.resources) }}
+{{- $resources = $w.resources }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ $fullName }}
+  name: {{ $fullName | quote }}
   namespace: {{ include "abyss-app.namespace" $ }}
   labels:
     {{- include "abyss-app.labels" $ | nindent 4 }}
 spec:
   replicas: {{ if not (kindIs "invalid" $w.replicas) }}{{ $w.replicas }}{{ else }}1{{ end }}
+  {{- with $w.strategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   selector:
     matchLabels:
-      app: {{ $fullName }}
+      app: {{ $fullName | quote }}
   template:
     metadata:
       {{- $podLabels := fromYaml (include "abyss-app.labels" $) }}
@@ -46,7 +90,7 @@ spec:
       labels:
         {{- toYaml $podLabels | nindent 8 }}
     spec:
-      automountServiceAccountToken: {{ hasKey $w "automountServiceAccountToken" | ternary $w.automountServiceAccountToken $.Values.automountServiceAccountToken }}
+      automountServiceAccountToken: {{ $automount }}
       priorityClassName: {{ $w.priorityClassName | default (include "abyss-app.priorityClassName" $) }}
       terminationGracePeriodSeconds: {{ if not (kindIs "invalid" $w.terminationGracePeriodSeconds) }}{{ $w.terminationGracePeriodSeconds }}{{ else }}{{ $.Values.terminationGracePeriodSeconds }}{{ end }}
       {{- with $nodeSel }}
@@ -62,8 +106,8 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
-        - name: {{ $fullName }}
-          image: {{ printf "%s:%s" $imgRepo $imgTag }}
+        - name: {{ $fullName | quote }}
+          image: {{ include "abyss-app.imageRef" (dict "repository" $imgRepo "tag" $imgTag) }}
           imagePullPolicy: {{ $imgPullPolicy }}
           {{- with $w.command }}
           command:
@@ -90,7 +134,7 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           ports:
-            - name: http
+            - name: {{ $portName | quote }}
               containerPort: {{ $port }}
           {{- with $resources }}
           resources:
@@ -116,21 +160,24 @@ spec:
       volumes:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+{{- if $svcEnabled }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ $fullName }}
+  name: {{ $fullName | quote }}
   namespace: {{ include "abyss-app.namespace" $ }}
   labels:
     {{- include "abyss-app.labels" $ | nindent 4 }}
 spec:
   type: {{ $svcCfg.type | default "ClusterIP" }}
   selector:
-    app: {{ $fullName }}
+    app: {{ $fullName | quote }}
   ports:
-    - name: http
+    - name: {{ $portName | quote }}
       port: {{ $svcPort }}
       targetPort: {{ $svcTargetPort }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}

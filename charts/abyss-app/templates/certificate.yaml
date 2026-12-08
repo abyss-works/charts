@@ -1,21 +1,34 @@
-{{- if and .Values.ingress.enabled .Values.ingress.tls.enabled }}
+{{- $ingress := .Values.ingress | default dict }}
+{{- $tls := $ingress.tls | default dict }}
+{{- if and $ingress.enabled $tls.enabled }}
 {{- $host := include "abyss-app.host" . }}
+{{- $dnsNames := $tls.dnsNames | default list }}
+{{- if not $dnsNames }}
+{{- if .Values.ingresses }}
+{{- $seen := dict }}
+{{- range $item := .Values.ingresses }}
+{{- $h := $item.host | default $host }}
+{{- if not (hasKey $seen $h) }}
+{{- $dnsNames = append $dnsNames $h }}
+{{- $_ := set $seen $h true }}
+{{- end }}
+{{- end }}
+{{- else }}
+{{- $dnsNames = list $host }}
+{{- end }}
+{{- end }}
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: {{ include "abyss-app.tlsSecretName" . }}
+  name: {{ include "abyss-app.tlsSecretName" . | quote }}
   namespace: {{ include "abyss-app.namespace" . }}
   labels:
     {{- include "abyss-app.labels" . | nindent 4 }}
 spec:
   dnsNames:
-    {{- if .Values.ingress.tls.dnsNames }}
-    {{- toYaml .Values.ingress.tls.dnsNames | nindent 4 }}
-    {{- else }}
-    - {{ $host }}
-    {{- end }}
+    {{- toYaml $dnsNames | nindent 4 }}
   issuerRef:
-    kind: {{ .Values.ingress.tls.issuerKind | default "ClusterIssuer" }}
-    name: {{ .Values.ingress.tls.issuerName | default "cloudflare-dns01" }}
-  secretName: {{ include "abyss-app.tlsSecretName" . }}
+    kind: {{ $tls.issuerKind | default "ClusterIssuer" }}
+    name: {{ $tls.issuerName | default "cloudflare-dns01" }}
+  secretName: {{ include "abyss-app.tlsSecretName" . | quote }}
 {{- end }}

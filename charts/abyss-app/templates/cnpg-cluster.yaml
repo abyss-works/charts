@@ -1,39 +1,48 @@
-{{- if .Values.database.cnpg.enabled }}
+{{- $db := .Values.database | default dict }}
+{{- $cnpg := $db.cnpg | default dict }}
+{{- $barman := $cnpg.barman | default dict }}
+{{- if $cnpg.enabled }}
 {{- $clusterName := include "abyss-app.cnpgClusterName" . }}
+{{- $nodeSel := dict }}
+{{- if kindIs "invalid" $cnpg.nodeSelector }}
+{{- $nodeSel = fromYaml (include "abyss-app.defaultNodeSelector" .) }}
+{{- else if kindIs "map" $cnpg.nodeSelector }}
+{{- $nodeSel = $cnpg.nodeSelector }}
+{{- end }}
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: {{ $clusterName }}
+  name: {{ $clusterName | quote }}
   namespace: {{ include "abyss-app.namespace" . }}
   labels:
     {{- include "abyss-app.labels" . | nindent 4 }}
-  {{- if not .Values.database.cnpg.prune }}
+  {{- if not $cnpg.prune }}
   annotations:
     argocd.argoproj.io/sync-options: Prune=false
     helm.sh/resource-policy: keep
   {{- end }}
 spec:
-  instances: {{ .Values.database.cnpg.instances }}
-  imageName: {{ .Values.database.cnpg.imageName }}
-  enableSuperuserAccess: {{ .Values.database.cnpg.enableSuperuserAccess }}
-  priorityClassName: {{ .Values.database.cnpg.priorityClassName | default "app-infra" }}
+  instances: {{ $cnpg.instances | default 1 }}
+  imageName: {{ $cnpg.imageName }}
+  enableSuperuserAccess: {{ $cnpg.enableSuperuserAccess }}
+  priorityClassName: {{ $cnpg.priorityClassName | default "app-infra" }}
   storage:
-    storageClass: {{ .Values.database.cnpg.storageClass }}
-    size: {{ .Values.database.cnpg.size }}
-  {{- with .Values.database.cnpg.nodeSelector }}
+    storageClass: {{ $cnpg.storageClass }}
+    size: {{ $cnpg.size }}
+  {{- with $nodeSel }}
   affinity:
     nodeSelector:
       {{- toYaml . | nindent 6 }}
   {{- end }}
-  {{- with .Values.database.cnpg.resources }}
+  {{- with $cnpg.resources }}
   resources:
     {{- toYaml . | nindent 4 }}
   {{- end }}
-  {{- if .Values.database.cnpg.barman.enabled }}
+  {{- if $barman.enabled }}
   plugins:
-    - name: {{ .Values.database.cnpg.barman.pluginName | default "barman-cloud.cloudnative-pg.io" }}
+    - name: {{ $barman.pluginName | default "barman-cloud.cloudnative-pg.io" }}
       isWALArchiver: true
       parameters:
-        barmanObjectName: {{ .Values.database.cnpg.barman.objectName | default (printf "%s-r2" $clusterName) }}
+        barmanObjectName: {{ $barman.objectName | default (printf "%s-r2" $clusterName) }}
   {{- end }}
 {{- end }}

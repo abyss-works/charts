@@ -1,15 +1,48 @@
+{{- $ns := .Values.namespace | default dict }}
+{{- $psa := $ns.psa | default dict }}
+{{- $ingress := .Values.ingress | default dict }}
+{{- $create := true }}
+{{- if and (hasKey $ns "create") (not (kindIs "invalid" $ns.create)) }}
+{{- $create = $ns.create }}
+{{- end }}
+{{- if $create }}
+{{- $annotations := dict }}
+{{- if not $ns.prune }}
+{{- $_ := set $annotations "argocd.argoproj.io/sync-options" "Prune=false" }}
+{{- $_ := set $annotations "helm.sh/resource-policy" "keep" }}
+{{- end }}
+{{- if $ns.annotations }}
+{{- $annotations = mergeOverwrite $annotations (deepCopy $ns.annotations) }}
+{{- end }}
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: {{ include "abyss-app.namespace" . }}
+  name: {{ include "abyss-app.namespace" . | quote }}
   labels:
     {{- include "abyss-app.labels" . | nindent 4 }}
-    {{- if .Values.namespace.ingressLabel }}
-    abyssworks.dev/ingress: {{ .Values.namespace.ingressLabel }}
+    {{- if and $ingress.enabled $ns.ingressLabel }}
+    abyssworks.dev/ingress: {{ $ns.ingressLabel | quote }}
     {{- end }}
-    pod-security.kubernetes.io/enforce: {{ .Values.namespace.psa.enforce }}
-    pod-security.kubernetes.io/enforce-version: {{ .Values.namespace.psa.enforceVersion }}
-    pod-security.kubernetes.io/audit: {{ .Values.namespace.psa.audit }}
-    pod-security.kubernetes.io/audit-version: {{ .Values.namespace.psa.auditVersion }}
-    pod-security.kubernetes.io/warn: {{ .Values.namespace.psa.warn }}
-    pod-security.kubernetes.io/warn-version: {{ .Values.namespace.psa.warnVersion }}
+    {{- if $psa.enforce }}
+    pod-security.kubernetes.io/enforce: {{ $psa.enforce | quote }}
+    {{- end }}
+    {{- if $psa.enforceVersion }}
+    pod-security.kubernetes.io/enforce-version: {{ $psa.enforceVersion | quote }}
+    {{- end }}
+    {{- if $psa.audit }}
+    pod-security.kubernetes.io/audit: {{ $psa.audit | quote }}
+    {{- end }}
+    {{- if $psa.auditVersion }}
+    pod-security.kubernetes.io/audit-version: {{ $psa.auditVersion | quote }}
+    {{- end }}
+    {{- if $psa.warn }}
+    pod-security.kubernetes.io/warn: {{ $psa.warn | quote }}
+    {{- end }}
+    {{- if $psa.warnVersion }}
+    pod-security.kubernetes.io/warn-version: {{ $psa.warnVersion | quote }}
+    {{- end }}
+  {{- if $annotations }}
+  annotations:
+    {{- toYaml $annotations | nindent 4 }}
+  {{- end }}
+{{- end }}

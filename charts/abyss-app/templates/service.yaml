@@ -1,15 +1,16 @@
+{{- $svc := .Values.service | default dict }}
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ .Values.app }}
+  name: {{ .Values.app | quote }}
   namespace: {{ include "abyss-app.namespace" . }}
   labels:
     {{- include "abyss-app.labels" . | nindent 4 }}
 spec:
-  type: {{ .Values.service.type }}
+  type: {{ $svc.type | default "ClusterIP" }}
   selector:
     {{- include "abyss-app.selectorLabels" . | nindent 4 }}
   ports:
     - name: http
-      port: {{ .Values.service.port }}
-      targetPort: {{ .Values.service.targetPort }}
+      port: {{ $svc.port | default 80 }}
+      targetPort: {{ $svc.targetPort | default 3000 }}

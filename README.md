@@ -24,12 +24,43 @@ Charts are versioned independently using per-chart Git tags:
 <chart-name>-vX.Y.Z
 ```
 
-Example: `abyss-app-v0.1.1`
+Example: `abyss-app-v0.2.0`
 
 ### `0.x` Versioning Policy
 
 - `0.(Y+1).0`: Breaking changes or adding a new resource module.
 - `0.Y.(Z+1)`: Backward-compatible label, field, or bug-fix updates.
+
+## Key Defaults & Behavior (`abyss-app`)
+
+### `null` (Default) vs `{}` (Disable) for Map Fields
+
+To avoid Helm deep-merge collisions when overriding structured Kubernetes maps, the following fields default to `null` in `values.yaml`:
+
+- `nodeSelector` (default when `null`: `{ kubernetes.io/hostname: oci-node }`)
+- `lifecycle` (default when `null`: `preStop` `sleep 5`)
+- `readinessProbe` (default when `null`: HTTP GET `/api/health` on `service.targetPort`)
+- `livenessProbe` (default when `null`: TCP socket on `service.targetPort`)
+- `database.cnpg.nodeSelector` (default when `null`: `{ kubernetes.io/hostname: oci-node }`)
+
+Rules:
+- Omit the key or set `null` to use the chart default.
+- Set a custom map to replace the default cleanly without deep-merging leftover keys.
+- Set `{}` to disable and omit the block completely (also supported on `extraWorkloads.<name>` and `cronJobs.<name>` overrides).
+
+### Namespace Protection
+
+- `namespace.create` defaults to `true`; set `false` if the Namespace is managed externally.
+- `namespace.prune` defaults to `false`, which adds `argocd.argoproj.io/sync-options: Prune=false` and `helm.sh/resource-policy: keep` to protect the Namespace from accidental pruning. Set `namespace.prune: true` to omit these annotations.
+
+### CNPG Backups (Opt-In)
+
+- `database.cnpg.barman.enabled` and `database.cnpg.backup.enabled` both default to `false`. Enable them explicitly in environments where Barman Cloud object storage and `ScheduledBackup` are configured.
+
+### CronJob Defaults
+
+- Default HTTP-trigger CronJobs (`curlimages/curl:8.11.1`) run with `podSecurityContext` `runAsNonRoot: true`, `runAsUser: 100`, `runAsGroup: 101` (`curl_user`), and `seccompProfile.type: RuntimeDefault`.
+- `activeDeadlineSeconds` defaults to `timeoutSeconds + 60` for default curl jobs unless explicitly set (set `0` to omit).
 
 ## Pod Role Labels (`abyss-app`)
 
@@ -62,7 +93,7 @@ spec:
   sources:
     - repoURL: https://github.com/abyss-works/charts
       path: charts/abyss-app
-      targetRevision: abyss-app-v0.1.1
+      targetRevision: abyss-app-v0.2.0
       helm:
         valueFiles:
           - $values/k8s/values-preview.yaml
@@ -76,7 +107,7 @@ Standard environment names are `prod` (`main` branch, `values-prod.yaml`) and `p
 ## Local Validation
 
 ```sh
-helm lint charts/abyss-app
+helm lint --strict charts/abyss-app
 helm template my-app charts/abyss-app -f charts/abyss-app/examples/values-hamsudoku-preview.yaml \
   | kubeconform -strict -ignore-missing-schemas -summary
 ```
