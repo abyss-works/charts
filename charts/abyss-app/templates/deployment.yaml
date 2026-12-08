@@ -1,10 +1,41 @@
+{{- $db := .Values.database | default dict }}
+{{- $cnpg := $db.cnpg | default dict }}
+{{- $svc := .Values.service | default dict }}
+{{- $nodeSelector := dict }}
+{{- if kindIs "invalid" .Values.nodeSelector }}
+{{- $nodeSelector = fromYaml (include "abyss-app.defaultNodeSelector" .) }}
+{{- else if kindIs "map" .Values.nodeSelector }}
+{{- $nodeSelector = .Values.nodeSelector }}
+{{- end }}
+{{- $lifecycle := dict }}
+{{- if kindIs "invalid" .Values.lifecycle }}
+{{- $lifecycle = fromYaml (include "abyss-app.defaultLifecycle" .) }}
+{{- else if kindIs "map" .Values.lifecycle }}
+{{- $lifecycle = .Values.lifecycle }}
+{{- end }}
+{{- $readinessProbe := dict }}
+{{- if kindIs "invalid" .Values.readinessProbe }}
+{{- $readinessProbe = fromYaml (include "abyss-app.defaultReadinessProbe" .) }}
+{{- else if kindIs "map" .Values.readinessProbe }}
+{{- $readinessProbe = .Values.readinessProbe }}
+{{- end }}
+{{- $livenessProbe := dict }}
+{{- if kindIs "invalid" .Values.livenessProbe }}
+{{- $livenessProbe = fromYaml (include "abyss-app.defaultLivenessProbe" .) }}
+{{- else if kindIs "map" .Values.livenessProbe }}
+{{- $livenessProbe = .Values.livenessProbe }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ .Values.app }}
+  name: {{ .Values.app | quote }}
   namespace: {{ include "abyss-app.namespace" . }}
   labels:
     {{- include "abyss-app.labels" . | nindent 4 }}
+  {{- with .Values.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   replicas: {{ .Values.replicas }}
   {{- with .Values.strategy }}
@@ -18,7 +49,7 @@ spec:
     metadata:
       {{- $podLabels := fromYaml (include "abyss-app.labels" .) }}
       {{- $_ := set $podLabels "app.kubernetes.io/component" "app" }}
-      {{- $dbClient := .Values.database.cnpg.enabled }}
+      {{- $dbClient := $cnpg.enabled | default false }}
       {{- if and (hasKey .Values "dbClient") (not (kindIs "invalid" .Values.dbClient)) }}
       {{- $dbClient = .Values.dbClient }}
       {{- end }}
@@ -37,8 +68,12 @@ spec:
       automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
       priorityClassName: {{ include "abyss-app.priorityClassName" . }}
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
-      {{- with .Values.nodeSelector }}
+      {{- with $nodeSelector }}
       nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       {{- with .Values.dnsConfig }}
@@ -49,9 +84,13 @@ spec:
       securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- with .Values.initContainers }}
+      initContainers:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
-        - name: {{ .Values.app }}
-          image: {{ printf "%s:%s" .Values.image.repository .Values.image.tag }}
+        - name: {{ .Values.app | quote }}
+          image: {{ include "abyss-app.imageRef" (dict "repository" .Values.image.repository "tag" .Values.image.tag) }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           {{- with .Values.command }}
           command:
@@ -65,7 +104,7 @@ spec:
           securityContext:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with .Values.lifecycle }}
+          {{- with $lifecycle }}
           lifecycle:
             {{- toYaml . | nindent 12 }}
           {{- end }}
@@ -73,7 +112,13 @@ spec:
           envFrom:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- $injectDb := and .Values.database.cnpg.enabled .Values.database.cnpg.injectDatabaseUrl }}
+          {{- $hasDbUrl := false }}
+          {{- range .Values.env }}
+          {{- if and (kindIs "map" .) (eq (.name | default "") "DATABASE_URL") }}
+          {{- $hasDbUrl = true }}
+          {{- end }}
+          {{- end }}
+          {{- $injectDb := and $cnpg.enabled $cnpg.injectDatabaseUrl (not $hasDbUrl) }}
           {{- if or $injectDb .Values.env }}
           env:
             {{- if $injectDb }}
@@ -81,7 +126,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: {{ include "abyss-app.cnpgSecretName" . }}
-                  key: {{ .Values.database.cnpg.databaseUrlKey | default "fqdn-uri" }}
+                  key: {{ $cnpg.databaseUrlKey | default "fqdn-uri" }}
             {{- end }}
             {{- with .Values.env }}
             {{- toYaml . | nindent 12 }}
@@ -89,7 +134,7 @@ spec:
           {{- end }}
           ports:
             - name: http
-              containerPort: {{ .Values.service.targetPort }}
+              containerPort: {{ $svc.targetPort | default 3000 }}
           {{- with .Values.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
@@ -98,11 +143,11 @@ spec:
           startupProbe:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with .Values.readinessProbe }}
+          {{- with $readinessProbe }}
           readinessProbe:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with .Values.livenessProbe }}
+          {{- with $livenessProbe }}
           livenessProbe:
             {{- toYaml . | nindent 12 }}
           {{- end }}

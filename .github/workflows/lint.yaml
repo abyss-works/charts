@@ -30,12 +30,21 @@ jobs:
             | tar -xz -C /usr/local/bin kubeconform
           kubeconform -v
 
-      - name: Lint charts/abyss-app
-        run: helm lint charts/abyss-app
-
-      - name: Template and validate examples with kubeconform
+      - name: Lint charts/abyss-app (default and examples)
         run: |
           set -eo pipefail
+          helm lint --strict charts/abyss-app
+          for f in charts/abyss-app/examples/values-*.yaml; do
+            echo "=== Linting ${f} ==="
+            helm lint --strict charts/abyss-app -f "${f}"
+          done
+
+      - name: Template and validate default and examples with kubeconform
+        run: |
+          set -eo pipefail
+          echo "=== Validating default values.yaml ==="
+          helm template default charts/abyss-app \
+            | kubeconform -strict -ignore-missing-schemas -summary
           for f in charts/abyss-app/examples/values-*.yaml; do
             echo "=== Validating ${f} ==="
             name=$(basename "${f}" .yaml | sed 's/^values-//')
@@ -43,12 +52,223 @@ jobs:
               | kubeconform -strict -ignore-missing-schemas -summary
           done
 
-      - name: Negative schema check (reject environment=stage)
+      - name: Regression checks
         run: |
-          if helm template bad charts/abyss-app \
-            -f charts/abyss-app/examples/values-hamsudoku-preview.yaml \
-            --set environment=stage >/dev/null 2>&1; then
-            echo "Expected schema validation failure for environment=stage"
+          set -euo pipefail
+          CHART="charts/abyss-app"
+          PROD="${CHART}/examples/values-prod-example.yaml"
+
+          assert_contains() {
+            local haystack="$1" needle="$2" label="$3"
+            if ! grep -Fq -- "${needle}" <<<"${haystack}"; then
+              echo "FAIL [${label}]: expected to find: ${needle}"
+              exit 1
+            fi
+          }
+
+          assert_not_contains() {
+            local haystack="$1" needle="$2" label="$3"
+            if grep -Fq -- "${needle}" <<<"${haystack}"; then
+              echo "FAIL [${label}]: expected NOT to find: ${needle}"
+              exit 1
+            fi
+          }
+
+          assert_schema_reject() {
+            local label="$1"
+            shift
+            local err
+            if err=$(helm template bad "${CHART}" "$@" 2>&1 >/dev/null); then
+              echo "FAIL [schema-reject:${label}]: expected validation failure"
+              exit 1
+            fi
+            assert_contains "${err}" "values don't meet the specifications of the schema" "schema-reject:${label}"
+            echo "OK [schema-reject:${label}]"
+          }
+
+          # 1. Negative schema checks
+          assert_schema_reject "environment=stage" -f "${PROD}" --set environment=stage
+          assert_schema_reject "typo-repliacs" --set repliacs=5
+          assert_schema_reject "typo-cnpg-instaces" --set database.cnpg.instaces=3
+          assert_schema_reject "targetPort-string" --set-string service.targetPort=http
+          assert_schema_reject "app-56-chars" --set app=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+          # 2. Zero-value preservation
+          out=$(helm template zero "${CHART}" -f "${PROD}" \
+            --set replicas=0 \
+            --set terminationGracePeriodSeconds=0 \
+            --set cronJobs.cleanup.successfulJobsHistoryLimit=0 \
+            --set cronJobs.cleanup.failedJobsHistoryLimit=0 \
+            --set cronJobs.cleanup.backoffLimit=0)
+          assert_contains "${out}" "replicas: 0" "zero-replicas"
+          assert_contains "${out}" "terminationGracePeriodSeconds: 0" "zero-terminationGracePeriodSeconds"
+          assert_contains "${out}" "successfulJobsHistoryLimit: 0" "zero-successfulJobsHistoryLimit"
+          assert_contains "${out}" "failedJobsHistoryLimit: 0" "zero-failedJobsHistoryLimit"
+          assert_contains "${out}" "backoffLimit: 0" "zero-backoffLimit"
+          echo "OK [zero-values]"
+
+          # 3. CronJob curl defaults (UID/GID, activeDeadlineSeconds, CRON_URL)
+          out=$(helm template cron "${CHART}" -f "${PROD}" -s templates/cronjobs.yaml)
+          assert_contains "${out}" "runAsUser: 100" "cron-runAsUser"
+          assert_contains "${out}" "runAsGroup: 101" "cron-runAsGroup"
+          assert_contains "${out}" "activeDeadlineSeconds: 180" "cron-activeDeadlineSeconds"
+          assert_contains "${out}" "name: CRON_URL" "cron-url-env"
+          echo "OK [cron-defaults]"
+
+          # 4. Namespace protection and create toggle
+          out=$(helm template ns-default "${CHART}" -s templates/namespace.yaml)
+          assert_contains "${out}" "argocd.argoproj.io/sync-options: Prune=false" "ns-prune-false-default"
+          assert_contains "${out}" "helm.sh/resource-policy: keep" "ns-keep-default"
+          out=$(helm template ns-prune "${CHART}" -s templates/namespace.yaml --set namespace.prune=true)
+          assert_not_contains "${out}" "Prune=false" "ns-prune-true"
+          assert_not_contains "${out}" "helm.sh/resource-policy: keep" "ns-keep-omitted"
+          out=$(helm template ns-skip "${CHART}" --set namespace.create=false)
+          assert_not_contains "${out}" "kind: Namespace" "ns-create-false"
+          echo "OK [namespace-protection]"
+
+          # 5. ingress.enabled=false omits Ingress, Certificate, traefik RoleBinding, and ingressLabel
+          out=$(helm template no-ing "${CHART}" --set ingress.enabled=false)
+          assert_not_contains "${out}" "kind: Ingress" "no-ingress-kind"
+          assert_not_contains "${out}" "kind: Certificate" "no-cert-kind"
+          assert_not_contains "${out}" "traefik-secret-reader" "no-traefik-rb"
+          assert_not_contains "${out}" "abyssworks.dev/ingress:" "no-ingress-label"
+          echo "OK [ingress-disabled]"
+
+          # 6. Probe replacement, empty-map disable, and extraWorkload lifecycle override
+          out=$(helm template probe-swap "${CHART}" -s templates/deployment.yaml \
+            --set livenessProbe.httpGet.path=/healthz \
+            --set livenessProbe.httpGet.port=3000)
+          assert_contains "${out}" "path: /healthz" "liveness-httpget"
+          assert_not_contains "${out}" "tcpSocket" "liveness-no-tcpsocket-merge"
+          out=$(helm template probe-off "${CHART}" -s templates/deployment.yaml \
+            --set-json 'livenessProbe={}')
+          assert_not_contains "${out}" "livenessProbe:" "liveness-disabled"
+          out=$(helm template worker-lc "${CHART}" -f "${PROD}" -s templates/extra-workloads.yaml \
+            --set extraWorkloads.admin.enabled=false)
+          assert_not_contains "${out}" "lifecycle:" "extra-workload-lifecycle-disabled"
+          assert_not_contains "${out}" "kind: Service" "extra-workload-service-disabled"
+          echo "OK [probe-and-lifecycle-overrides]"
+
+          # 7. CNPG barman/backup null safety and opt-in defaults
+          out=$(helm template cnpg-null "${CHART}" \
+            --set database.cnpg.enabled=true \
+            --set database.cnpg.barman=null \
+            --set database.cnpg.backup=null)
+          assert_contains "${out}" "kind: Cluster" "cnpg-cluster-rendered"
+          assert_not_contains "${out}" "barmanObjectName" "cnpg-null-no-barman"
+          assert_not_contains "${out}" "kind: ScheduledBackup" "cnpg-null-no-backup"
+          out=$(helm template cnpg-optin "${CHART}" --set database.cnpg.enabled=true)
+          assert_not_contains "${out}" "barmanObjectName" "cnpg-optin-no-barman"
+          assert_not_contains "${out}" "kind: ScheduledBackup" "cnpg-optin-no-backup"
+          echo "OK [cnpg-optin-and-null]"
+
+          # 8. Multi-host ingresses auto-collects deduplicated Certificate dnsNames
+          out=$(helm template multi-host "${CHART}" -s templates/certificate.yaml \
+            --set-json 'ingresses=[{"name":"a","host":"a.abyssworks.dev","path":"/"},{"name":"b","host":"b.abyssworks.dev","path":"/b"},{"name":"c","host":"a.abyssworks.dev","path":"/c"}]')
+          assert_contains "${out}" "- a.abyssworks.dev" "cert-host-a"
+          assert_contains "${out}" "- b.abyssworks.dev" "cert-host-b"
+          count=$(grep -Fc -- "- a.abyssworks.dev" <<<"${out}")
+          if [ "${count}" -ne 1 ]; then
+            echo "FAIL [cert-dedup]: expected a.abyssworks.dev once, got ${count}"
             exit 1
           fi
-          echo "Schema correctly rejected environment=stage"
+          echo "OK [cert-multihost-dedup]"
+
+          # 9. Duplicate Ingress name fail-fast
+          if err=$(helm template dup-ing "${CHART}" \
+            --set-json 'ingresses=[{"name":"api","path":"/a"},{"name":"example-api","path":"/b"}]' 2>&1); then
+            echo "FAIL [dup-ingress]: expected template failure"
+            exit 1
+          fi
+          assert_contains "${err}" "duplicate Ingress name" "dup-ingress-msg"
+          echo "OK [dup-ingress-failfast]"
+
+          # 10. Cluster-scoped extraObjects do not receive metadata.namespace
+          out=$(helm template cluster-obj "${CHART}" -s templates/extra-objects.yaml \
+            --set-json 'extraObjects=[{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRole","metadata":{"name":"example-reader"},"rules":[]}]')
+          assert_contains "${out}" "kind: ClusterRole" "extra-clusterrole"
+          assert_not_contains "${out}" "namespace:" "extra-clusterrole-no-ns"
+          echo "OK [cluster-scoped-extra-objects]"
+
+          # 11. Role and db-client pod labels preserved
+          out=$(helm template labels "${CHART}" -f "${PROD}")
+          assert_contains "${out}" "app.kubernetes.io/component: app" "label-component-app"
+          assert_contains "${out}" "app.kubernetes.io/component: worker" "label-component-worker"
+          assert_contains "${out}" "app.kubernetes.io/component: admin" "label-component-admin"
+          assert_contains "${out}" 'abyssworks.dev/db-client: "true"' "label-db-client"
+          echo "OK [role-and-db-client-labels]"
+
+          # 12. CronJob and extraWorkload null vs {} securityContext semantics
+          out=$(helm template cron-podsec-null "${CHART}" -f "${PROD}" -s templates/cronjobs.yaml \
+            --set cronJobs.cleanup.podSecurityContext=null)
+          assert_contains "${out}" "runAsUser: 100" "cron-podsec-null-runAsUser"
+          assert_contains "${out}" "runAsGroup: 101" "cron-podsec-null-runAsGroup"
+          out=$(helm template cron-podsec-empty "${CHART}" -f "${PROD}" -s templates/cronjobs.yaml \
+            --set-json 'cronJobs.cleanup.podSecurityContext={}')
+          assert_not_contains "${out}" "runAsUser: 100" "cron-podsec-empty-no-runAsUser"
+          assert_not_contains "${out}" "runAsGroup: 101" "cron-podsec-empty-no-runAsGroup"
+          if grep -Fqx "          securityContext:" <<<"${out}"; then
+            echo "FAIL [cron-podsec-empty]: expected pod securityContext omitted"
+            exit 1
+          fi
+
+          out=$(helm template ew-sec-null "${CHART}" -f "${PROD}" -s templates/extra-workloads.yaml \
+            --set extraWorkloads.admin.enabled=false \
+            --set extraWorkloads.worker.securityContext=null)
+          assert_contains "${out}" "allowPrivilegeEscalation: false" "ew-sec-null-default"
+          out=$(helm template ew-sec-empty "${CHART}" -f "${PROD}" -s templates/extra-workloads.yaml \
+            --set extraWorkloads.admin.enabled=false \
+            --set-json 'extraWorkloads.worker.securityContext={}')
+          assert_not_contains "${out}" "allowPrivilegeEscalation: false" "ew-sec-empty-no-default"
+          if grep -Fqx "          securityContext:" <<<"${out}"; then
+            echo "FAIL [ew-sec-empty]: expected container securityContext omitted"
+            exit 1
+          fi
+          echo "OK [null-vs-empty-map-security-context]"
+
+          # 13. CronJob custom CRON_URL env avoids duplicate injection
+          out=$(helm template cron-custom-url "${CHART}" -f "${PROD}" -s templates/cronjobs.yaml \
+            --set-json 'cronJobs.cleanup.env=[{"name":"CRON_URL","value":"http://custom.local/hook"}]')
+          assert_contains "${out}" "http://custom.local/hook" "cron-custom-url-value"
+          count=$(grep -Fc -- "name: CRON_URL" <<<"${out}")
+          if [ "${count}" -ne 1 ]; then
+            echo "FAIL [cron-custom-url-dedup]: expected CRON_URL once, got ${count}"
+            exit 1
+          fi
+          echo "OK [cron-custom-env-dedup]"
+
+          # 14. Deployment and extraWorkloads annotations, initContainers, topologySpreadConstraints
+          out=$(helm template ext-primary "${CHART}" -f "${PROD}" -s templates/deployment.yaml)
+          assert_contains "${out}" 'secrets.infisical.com/auto-reload: "true"' "primary-annotations"
+          assert_contains "${out}" "initContainers:" "primary-initContainers"
+          assert_contains "${out}" "name: migrate" "primary-initContainer-name"
+          assert_contains "${out}" "topologySpreadConstraints:" "primary-topologySpreadConstraints"
+          assert_contains "${out}" "topologyKey: kubernetes.io/hostname" "primary-topologyKey"
+          out=$(helm template ext-worker "${CHART}" -f "${PROD}" -s templates/extra-workloads.yaml \
+            --set extraWorkloads.admin.enabled=false \
+            --set-json 'extraWorkloads.worker.annotations={"secrets.infisical.com/auto-reload":"true"}' \
+            --set-json 'extraWorkloads.worker.initContainers=[{"name":"wait-db","image":"busybox:1.36","command":["true"]}]' \
+            --set-json 'extraWorkloads.worker.topologySpreadConstraints=[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway","labelSelector":{"matchLabels":{"app":"example-worker"}}}]')
+          assert_contains "${out}" 'secrets.infisical.com/auto-reload: "true"' "extra-annotations"
+          assert_contains "${out}" "initContainers:" "extra-initContainers"
+          assert_contains "${out}" "name: wait-db" "extra-initContainer-name"
+          assert_contains "${out}" "topologySpreadConstraints:" "extra-topologySpreadConstraints"
+          echo "OK [workload-extensions]"
+
+          # 15. Same-namespace NetworkPolicy default true, false omit, null preserves true
+          out=$(helm template np-default "${CHART}" -s templates/networkpolicy-same-namespace.yaml)
+          assert_contains "${out}" "kind: NetworkPolicy" "np-default-kind"
+          assert_contains "${out}" 'name: "example-same-namespace"' "np-default-name"
+          assert_contains "${out}" "podSelector: {}" "np-default-podselector"
+          out=$(helm template np-off "${CHART}" --set networkPolicy.sameNamespace.enabled=false)
+          assert_not_contains "${out}" "example-same-namespace" "np-disabled-omitted"
+          out=$(helm template np-null-enabled "${CHART}" -s templates/networkpolicy-same-namespace.yaml \
+            --set networkPolicy.sameNamespace.enabled=null)
+          assert_contains "${out}" 'name: "example-same-namespace"' "np-null-enabled-default-true"
+          out=$(helm template np-null-same "${CHART}" -s templates/networkpolicy-same-namespace.yaml \
+            --set networkPolicy.sameNamespace=null)
+          assert_contains "${out}" 'name: "example-same-namespace"' "np-null-same-default-true"
+          out=$(helm template np-null-root "${CHART}" -s templates/networkpolicy-same-namespace.yaml \
+            --set networkPolicy=null)
+          assert_contains "${out}" 'name: "example-same-namespace"' "np-null-root-default-true"
+          echo "OK [networkpolicy-same-namespace]"

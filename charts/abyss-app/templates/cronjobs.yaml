@@ -1,20 +1,76 @@
 {{- range $name, $job := .Values.cronJobs }}
-{{- if $job.enabled }}
-{{- $url := $job.url | default (printf "http://%s%s" $.Values.app ($job.path | default "/")) }}
+{{- if and (kindIs "map" $job) $job.enabled }}
+{{- $rawJobName := $job.name | default $name }}
+{{- $cronName := $rawJobName | trunc 52 | trimSuffix "-" }}
+{{- $jobAppLabel := printf "%s-%s" $.Values.app $rawJobName | trunc 63 | trimSuffix "-" }}
+{{- $svcPort := ($.Values.service | default dict).port | default 80 }}
+{{- $rawPath := $job.path | default "/" }}
+{{- if not (hasPrefix "/" $rawPath) }}
+{{- $rawPath = printf "/%s" $rawPath }}
+{{- end }}
+{{- $defaultUrl := printf "http://%s%s" $.Values.app $rawPath }}
+{{- if ne (int $svcPort) 80 }}
+{{- $defaultUrl = printf "http://%s:%v%s" $.Values.app $svcPort $rawPath }}
+{{- end }}
+{{- $url := $job.url | default $defaultUrl }}
 {{- $method := $job.method | default "POST" }}
-{{- $timeout := $job.timeoutSeconds | default 300 }}
+{{- $timeout := int ($job.timeoutSeconds | default 300) }}
 {{- $secretName := $job.secretName | default $.Values.app }}
 {{- $secretKey := $job.secretKey | default "CRON_SECRET" }}
 {{- $body := $job.body | default "" }}
-{{- $podSec := $job.podSecurityContext | default $.Values.podSecurityContext }}
-{{- $contSec := $job.securityContext | default $.Values.securityContext }}
-{{- $dnsCfg := $job.dnsConfig | default $.Values.dnsConfig }}
-{{- $resources := $job.resources | default (dict "requests" (dict "cpu" "10m" "memory" "32Mi") "limits" (dict "cpu" "100m" "memory" "64Mi")) }}
+{{- $injectSecret := not $job.command }}
+{{- if and (hasKey $job "injectCronSecret") (not (kindIs "invalid" $job.injectCronSecret)) }}
+{{- $injectSecret = $job.injectCronSecret }}
+{{- else if and $job.command (or $job.secretName $job.secretKey) }}
+{{- $injectSecret = true }}
+{{- end }}
+{{- $successLimit := 3 }}
+{{- if and (hasKey $job "successfulJobsHistoryLimit") (not (kindIs "invalid" $job.successfulJobsHistoryLimit)) }}
+{{- $successLimit = $job.successfulJobsHistoryLimit }}
+{{- end }}
+{{- $failedLimit := 3 }}
+{{- if and (hasKey $job "failedJobsHistoryLimit") (not (kindIs "invalid" $job.failedJobsHistoryLimit)) }}
+{{- $failedLimit = $job.failedJobsHistoryLimit }}
+{{- end }}
+{{- $backoffLimit := 0 }}
+{{- if and (hasKey $job "backoffLimit") (not (kindIs "invalid" $job.backoffLimit)) }}
+{{- $backoffLimit = $job.backoffLimit }}
+{{- end }}
+{{- $activeDeadline := 0 }}
+{{- if and (hasKey $job "activeDeadlineSeconds") (not (kindIs "invalid" $job.activeDeadlineSeconds)) }}
+{{- $activeDeadline = int $job.activeDeadlineSeconds }}
+{{- else if not $job.command }}
+{{- $activeDeadline = add $timeout 60 }}
+{{- end }}
+{{- $podSec := dict }}
+{{- if and (hasKey $job "podSecurityContext") (kindIs "map" $job.podSecurityContext) }}
+{{- $podSec = $job.podSecurityContext }}
+{{- else if not $job.image }}
+{{- $podSec = fromYaml (include "abyss-app.defaultCurlPodSecurityContext" $) }}
+{{- else }}
+{{- $podSec = $.Values.podSecurityContext | default dict }}
+{{- end }}
+{{- $contSec := $.Values.securityContext | default dict }}
+{{- if and (hasKey $job "securityContext") (kindIs "map" $job.securityContext) }}
+{{- $contSec = $job.securityContext }}
+{{- end }}
+{{- $dnsCfg := $.Values.dnsConfig | default dict }}
+{{- if and (hasKey $job "dnsConfig") (kindIs "map" $job.dnsConfig) }}
+{{- $dnsCfg = $job.dnsConfig }}
+{{- end }}
+{{- $resources := dict "requests" (dict "cpu" "10m" "memory" "32Mi") "limits" (dict "cpu" "100m" "memory" "64Mi") }}
+{{- if and (hasKey $job "resources") (kindIs "map" $job.resources) }}
+{{- $resources = $job.resources }}
+{{- end }}
+{{- $nodeSel := dict }}
+{{- if and (hasKey $job "nodeSelector") (kindIs "map" $job.nodeSelector) }}
+{{- $nodeSel = $job.nodeSelector }}
+{{- end }}
 ---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ $name }}
+  name: {{ $cronName | quote }}
   namespace: {{ include "abyss-app.namespace" $ }}
   labels:
     {{- include "abyss-app.labels" $ | nindent 4 }}
@@ -22,15 +78,25 @@ spec:
   schedule: {{ $job.schedule | quote }}
   timeZone: {{ $job.timeZone | default "Etc/UTC" }}
   concurrencyPolicy: {{ $job.concurrencyPolicy | default "Forbid" }}
-  successfulJobsHistoryLimit: {{ $job.successfulJobsHistoryLimit | default 3 }}
-  failedJobsHistoryLimit: {{ $job.failedJobsHistoryLimit | default 3 }}
+  {{- if and (hasKey $job "suspend") (not (kindIs "invalid" $job.suspend)) }}
+  suspend: {{ $job.suspend }}
+  {{- end }}
+  {{- if and (hasKey $job "startingDeadlineSeconds") (not (kindIs "invalid" $job.startingDeadlineSeconds)) }}
+  startingDeadlineSeconds: {{ $job.startingDeadlineSeconds }}
+  {{- end }}
+  successfulJobsHistoryLimit: {{ $successLimit }}
+  failedJobsHistoryLimit: {{ $failedLimit }}
   jobTemplate:
     spec:
-      backoffLimit: {{ $job.backoffLimit | default 0 }}
+      backoffLimit: {{ $backoffLimit }}
+      {{- if gt $activeDeadline 0 }}
+      activeDeadlineSeconds: {{ $activeDeadline }}
+      {{- end }}
+      {{- if and (hasKey $job "ttlSecondsAfterFinished") (not (kindIs "invalid" $job.ttlSecondsAfterFinished)) }}
+      ttlSecondsAfterFinished: {{ $job.ttlSecondsAfterFinished }}
+      {{- end }}
       template:
         metadata:
-          {{- $jobName := $job.name | default $name }}
-          {{- $jobAppLabel := printf "%s-%s" $.Values.app $jobName | trunc 63 | trimSuffix "-" }}
           {{- $podLabels := fromYaml (include "abyss-app.labels" $) }}
           {{- $_ := set $podLabels "app" $jobAppLabel }}
           {{- $_ := set $podLabels "app.kubernetes.io/component" "cronjob" }}
@@ -46,6 +112,10 @@ spec:
           automountServiceAccountToken: false
           priorityClassName: {{ $job.priorityClassName | default "batch-low" }}
           restartPolicy: Never
+          {{- with $nodeSel }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- with $dnsCfg }}
           dnsConfig:
             {{- toYaml . | nindent 12 }}
@@ -57,39 +127,76 @@ spec:
           containers:
             - name: trigger
               image: {{ $job.image | default "curlimages/curl:8.11.1" }}
+              {{- with $job.imagePullPolicy }}
+              imagePullPolicy: {{ . }}
+              {{- end }}
               {{- with $contSec }}
               securityContext:
                 {{- toYaml . | nindent 16 }}
               {{- end }}
+              {{- with $job.envFrom }}
+              envFrom:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              {{- $customEnvNames := dict }}
+              {{- range $e := $job.env }}
+              {{- if and (kindIs "map" $e) $e.name }}
+              {{- $_ := set $customEnvNames $e.name true }}
+              {{- end }}
+              {{- end }}
+              {{- if or $injectSecret (not $job.command) $body $job.env }}
               env:
+                {{- if and $injectSecret (not (hasKey $customEnvNames "CRON_SECRET")) }}
                 - name: CRON_SECRET
                   valueFrom:
                     secretKeyRef:
-                      name: {{ $secretName }}
-                      key: {{ $secretKey }}
-                {{- if $body }}
+                      name: {{ $secretName | quote }}
+                      key: {{ $secretKey | quote }}
+                {{- end }}
+                {{- if and (not $job.command) (not (hasKey $customEnvNames "CRON_URL")) }}
+                - name: CRON_URL
+                  value: {{ $url | quote }}
+                {{- end }}
+                {{- if and $body (not (hasKey $customEnvNames "CRON_BODY")) }}
                 - name: CRON_BODY
                   value: {{ $body | quote }}
                 {{- end }}
                 {{- with $job.env }}
                 {{- toYaml . | nindent 16 }}
                 {{- end }}
+              {{- end }}
               {{- if $job.command }}
               command:
                 {{- toYaml $job.command | nindent 16 }}
+              {{- with $job.args }}
+              args:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
               {{- else }}
               command:
                 - sh
                 - -c
-                {{- if $body }}
-                - {{ printf "curl -fsS -m %v -X %s -H \"Authorization: Bearer $CRON_SECRET\" -H \"Content-Type: application/json\" -d \"$CRON_BODY\" %q" $timeout $method $url | quote }}
+                {{- if and $injectSecret $body }}
+                - {{ printf "curl -fsS -m %d -X %s -H \"Authorization: Bearer $CRON_SECRET\" -H \"Content-Type: application/json\" -d \"$CRON_BODY\" \"$CRON_URL\"" $timeout $method | quote }}
+                {{- else if $injectSecret }}
+                - {{ printf "curl -fsS -m %d -X %s -H \"Authorization: Bearer $CRON_SECRET\" \"$CRON_URL\"" $timeout $method | quote }}
+                {{- else if $body }}
+                - {{ printf "curl -fsS -m %d -X %s -H \"Content-Type: application/json\" -d \"$CRON_BODY\" \"$CRON_URL\"" $timeout $method | quote }}
                 {{- else }}
-                - {{ printf "curl -fsS -m %v -X %s -H \"Authorization: Bearer $CRON_SECRET\" %q" $timeout $method $url | quote }}
+                - {{ printf "curl -fsS -m %d -X %s \"$CRON_URL\"" $timeout $method | quote }}
                 {{- end }}
               {{- end }}
               {{- with $resources }}
               resources:
                 {{- toYaml . | nindent 16 }}
               {{- end }}
+              {{- with $job.volumeMounts }}
+              volumeMounts:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+          {{- with $job.volumes }}
+          volumes:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
 {{- end }}
 {{- end }}

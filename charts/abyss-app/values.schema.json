@@ -2,11 +2,13 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "abyss-app Helm Values Schema",
   "type": "object",
+  "additionalProperties": false,
   "required": ["app", "environment", "image"],
   "properties": {
     "app": {
       "type": "string",
       "minLength": 1,
+      "maxLength": 55,
       "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
     },
     "environment": {
@@ -27,17 +29,9 @@
       "type": "integer",
       "minimum": 0
     },
-    "dbClient": {
-      "type": ["boolean", "null"]
-    },
-    "podLabels": {
-      "type": "object",
-      "additionalProperties": {
-        "type": "string"
-      }
-    },
     "image": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["repository", "tag"],
       "properties": {
         "repository": {
@@ -55,8 +49,21 @@
       }
     },
     "namespace": {
-      "type": "object",
+      "type": ["object", "null"],
+      "additionalProperties": false,
       "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "prune": {
+          "type": "boolean"
+        },
+        "annotations": {
+          "type": ["object", "null"],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "name": {
           "type": "string"
         },
@@ -64,7 +71,8 @@
           "type": "string"
         },
         "psa": {
-          "type": "object",
+          "type": ["object", "null"],
+          "additionalProperties": false,
           "properties": {
             "enforce": {
               "type": "string",
@@ -72,7 +80,7 @@
             },
             "enforceVersion": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^(v1\\.[0-9]+|latest)$"
             },
             "audit": {
               "type": "string",
@@ -80,7 +88,7 @@
             },
             "auditVersion": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^(v1\\.[0-9]+|latest)$"
             },
             "warn": {
               "type": "string",
@@ -88,14 +96,130 @@
             },
             "warnVersion": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^(v1\\.[0-9]+|latest)$"
+            }
+          }
+        }
+      }
+    },
+    "nodeSelector": {
+      "type": ["object", "null"]
+    },
+    "topologySpreadConstraints": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object"
+      }
+    },
+    "dnsConfig": {
+      "type": ["object", "null"]
+    },
+    "podSecurityContext": {
+      "type": ["object", "null"]
+    },
+    "securityContext": {
+      "type": ["object", "null"]
+    },
+    "lifecycle": {
+      "type": ["object", "null"]
+    },
+    "dbClient": {
+      "type": ["boolean", "null"]
+    },
+    "annotations": {
+      "type": ["object", "null"],
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "selectorLabels": {
+      "type": ["object", "null"],
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "podLabels": {
+      "type": ["object", "null"],
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "strategy": {
+      "type": ["object", "null"]
+    },
+    "command": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "string"
+      }
+    },
+    "args": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "string"
+      }
+    },
+    "envFrom": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object"
+      }
+    },
+    "env": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["name"]
+      }
+    },
+    "resources": {
+      "type": ["object", "null"]
+    },
+    "readinessProbe": {
+      "type": ["object", "null"]
+    },
+    "livenessProbe": {
+      "type": ["object", "null"]
+    },
+    "startupProbe": {
+      "type": ["object", "null"]
+    },
+    "volumes": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object"
+      }
+    },
+    "volumeMounts": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object"
+      }
+    },
+    "initContainers": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object"
+      }
+    },
+    "networkPolicy": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "sameNamespace": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": ["boolean", "null"]
             }
           }
         }
       }
     },
     "service": {
-      "type": "object",
+      "type": ["object", "null"],
+      "additionalProperties": false,
       "properties": {
         "type": {
           "type": "string",
@@ -107,12 +231,15 @@
           "maximum": 65535
         },
         "targetPort": {
-          "type": ["integer", "string"]
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
         }
       }
     },
     "ingress": {
-      "type": "object",
+      "type": ["object", "null"],
+      "additionalProperties": false,
       "properties": {
         "enabled": {
           "type": "boolean"
@@ -124,13 +251,14 @@
           "type": "string"
         },
         "annotations": {
-          "type": "object",
+          "type": ["object", "null"],
           "additionalProperties": {
             "type": "string"
           }
         },
         "tls": {
-          "type": "object",
+          "type": ["object", "null"],
+          "additionalProperties": false,
           "properties": {
             "enabled": {
               "type": "boolean"
@@ -142,10 +270,11 @@
               "type": "string"
             },
             "issuerKind": {
-              "type": "string"
+              "type": "string",
+              "enum": ["ClusterIssuer", "Issuer"]
             },
             "dnsNames": {
-              "type": "array",
+              "type": ["array", "null"],
               "items": {
                 "type": "string",
                 "minLength": 1
@@ -156,9 +285,10 @@
       }
     },
     "ingresses": {
-      "type": "array",
+      "type": ["array", "null"],
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string"
@@ -183,7 +313,7 @@
             "maximum": 65535
           },
           "annotations": {
-            "type": "object",
+            "type": ["object", "null"],
             "additionalProperties": {
               "type": "string"
             }
@@ -192,7 +322,8 @@
       }
     },
     "operatorAccess": {
-      "type": "object",
+      "type": ["object", "null"],
+      "additionalProperties": false,
       "properties": {
         "enabled": {
           "type": "boolean"
@@ -209,10 +340,12 @@
       }
     },
     "database": {
-      "type": "object",
+      "type": ["object", "null"],
+      "additionalProperties": false,
       "properties": {
         "cnpg": {
-          "type": "object",
+          "type": ["object", "null"],
+          "additionalProperties": false,
           "properties": {
             "enabled": {
               "type": "boolean"
@@ -239,6 +372,12 @@
             "size": {
               "type": "string"
             },
+            "nodeSelector": {
+              "type": ["object", "null"]
+            },
+            "resources": {
+              "type": ["object", "null"]
+            },
             "injectDatabaseUrl": {
               "type": "boolean"
             },
@@ -250,23 +389,123 @@
             },
             "prune": {
               "type": "boolean"
+            },
+            "barman": {
+              "type": ["object", "null"],
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "pluginName": {
+                  "type": "string"
+                },
+                "objectName": {
+                  "type": "string"
+                }
+              }
+            },
+            "backup": {
+              "type": ["object", "null"],
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "schedule": {
+                  "type": "string"
+                },
+                "backupOwnerReference": {
+                  "type": "string",
+                  "enum": ["none", "self", "cluster"]
+                }
+              }
             }
           }
         }
       }
     },
     "cronJobs": {
-      "type": "object",
+      "type": ["object", "null"],
       "additionalProperties": {
-        "type": "object",
-        "required": ["enabled", "schedule"],
+        "type": ["object", "null"],
+        "additionalProperties": false,
+        "required": ["enabled"],
+        "if": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "const": true
+            }
+          },
+          "required": ["enabled"]
+        },
+        "then": {
+          "required": ["schedule"]
+        },
         "properties": {
           "enabled": {
             "type": "boolean"
           },
+          "name": {
+            "type": "string"
+          },
           "schedule": {
             "type": "string",
             "minLength": 1
+          },
+          "timeZone": {
+            "type": "string"
+          },
+          "concurrencyPolicy": {
+            "type": "string",
+            "enum": ["Allow", "Forbid", "Replace"]
+          },
+          "successfulJobsHistoryLimit": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failedJobsHistoryLimit": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "backoffLimit": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "activeDeadlineSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "suspend": {
+            "type": "boolean"
+          },
+          "startingDeadlineSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ttlSecondsAfterFinished": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "priorityClassName": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "imagePullPolicy": {
+            "type": "string",
+            "enum": ["Always", "IfNotPresent", "Never"]
+          },
+          "url": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
           },
           "method": {
             "type": "string",
@@ -276,11 +515,75 @@
             "type": "integer",
             "minimum": 1
           },
+          "body": {
+            "type": "string"
+          },
+          "secretName": {
+            "type": "string"
+          },
+          "secretKey": {
+            "type": "string"
+          },
+          "injectCronSecret": {
+            "type": ["boolean", "null"]
+          },
+          "command": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "string"
+            }
+          },
+          "args": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "string"
+            }
+          },
+          "env": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object",
+              "required": ["name"]
+            }
+          },
+          "envFrom": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object"
+            }
+          },
+          "nodeSelector": {
+            "type": ["object", "null"]
+          },
+          "dnsConfig": {
+            "type": ["object", "null"]
+          },
+          "podSecurityContext": {
+            "type": ["object", "null"]
+          },
+          "securityContext": {
+            "type": ["object", "null"]
+          },
+          "resources": {
+            "type": ["object", "null"]
+          },
+          "volumeMounts": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object"
+            }
+          },
+          "volumes": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object"
+            }
+          },
           "dbClient": {
             "type": "boolean"
           },
           "podLabels": {
-            "type": "object",
+            "type": ["object", "null"],
             "additionalProperties": {
               "type": "string"
             }
@@ -289,9 +592,10 @@
       }
     },
     "extraWorkloads": {
-      "type": "object",
+      "type": ["object", "null"],
       "additionalProperties": {
-        "type": "object",
+        "type": ["object", "null"],
+        "additionalProperties": false,
         "properties": {
           "enabled": {
             "type": "boolean"
@@ -305,6 +609,10 @@
             "minimum": 1,
             "maximum": 65535
           },
+          "portName": {
+            "type": "string",
+            "minLength": 1
+          },
           "component": {
             "type": "string",
             "minLength": 1
@@ -312,22 +620,175 @@
           "dbClient": {
             "type": "boolean"
           },
-          "podLabels": {
-            "type": "object",
+          "annotations": {
+            "type": ["object", "null"],
             "additionalProperties": {
               "type": "string"
+            }
+          },
+          "podLabels": {
+            "type": ["object", "null"],
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "automountServiceAccountToken": {
+            "type": ["boolean", "null"]
+          },
+          "priorityClassName": {
+            "type": "string"
+          },
+          "terminationGracePeriodSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "strategy": {
+            "type": ["object", "null"]
+          },
+          "image": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "tag": {
+                "type": "string"
+              },
+              "pullPolicy": {
+                "type": "string",
+                "enum": ["Always", "IfNotPresent", "Never"]
+              }
+            }
+          },
+          "service": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string",
+                "enum": ["ClusterIP", "NodePort", "LoadBalancer"]
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "targetPort": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            }
+          },
+          "command": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "string"
+            }
+          },
+          "args": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "string"
+            }
+          },
+          "envFrom": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object"
+            }
+          },
+          "env": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object",
+              "required": ["name"]
+            }
+          },
+          "nodeSelector": {
+            "type": ["object", "null"]
+          },
+          "topologySpreadConstraints": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object"
+            }
+          },
+          "dnsConfig": {
+            "type": ["object", "null"]
+          },
+          "podSecurityContext": {
+            "type": ["object", "null"]
+          },
+          "securityContext": {
+            "type": ["object", "null"]
+          },
+          "lifecycle": {
+            "type": ["object", "null"]
+          },
+          "resources": {
+            "type": ["object", "null"]
+          },
+          "startupProbe": {
+            "type": ["object", "null"]
+          },
+          "readinessProbe": {
+            "type": ["object", "null"]
+          },
+          "livenessProbe": {
+            "type": ["object", "null"]
+          },
+          "initContainers": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object"
+            }
+          },
+          "volumeMounts": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object"
+            }
+          },
+          "volumes": {
+            "type": ["array", "null"],
+            "items": {
+              "type": "object"
             }
           }
         }
       }
     },
     "configMaps": {
-      "type": "object",
+      "type": ["object", "null"],
       "additionalProperties": {
-        "type": "object",
+        "type": ["object", "null"],
+        "additionalProperties": false,
         "properties": {
+          "labels": {
+            "type": ["object", "null"],
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "annotations": {
+            "type": ["object", "null"],
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
           "data": {
-            "type": "object",
+            "type": ["object", "null"],
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "binaryData": {
+            "type": ["object", "null"],
             "additionalProperties": {
               "type": "string"
             }
@@ -336,23 +797,23 @@
       }
     },
     "extraObjects": {
-      "type": "array",
+      "type": ["array", "null"],
       "items": {
         "type": "object",
-        "required": ["apiVersion", "kind", "metadata"]
-      }
-    },
-    "env": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["name"]
-      }
-    },
-    "envFrom": {
-      "type": "array",
-      "items": {
-        "type": "object"
+        "required": ["apiVersion", "kind", "metadata"],
+        "properties": {
+          "apiVersion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "metadata": {
+            "type": "object"
+          }
+        }
       }
     }
   }

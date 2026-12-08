@@ -1,26 +1,36 @@
-{{- if .Values.ingress.enabled }}
+{{- $ingress := .Values.ingress | default dict }}
+{{- $tls := $ingress.tls | default dict }}
+{{- $svc := .Values.service | default dict }}
+{{- if $ingress.enabled }}
 {{- $defaultHost := include "abyss-app.host" . }}
 {{- $tlsSecret := include "abyss-app.tlsSecretName" . }}
+{{- $defaultSvcPort := $svc.port | default 80 }}
 {{- $items := .Values.ingresses }}
 {{- if not $items }}
-{{- $items = list (dict "name" "" "path" "/" "pathType" "Prefix" "serviceName" .Values.app "servicePort" .Values.service.port) }}
+{{- $items = list (dict "name" "" "path" "/" "pathType" "Prefix" "serviceName" .Values.app "servicePort" $defaultSvcPort) }}
 {{- end }}
+{{- $seenNames := dict }}
 {{- range $item := $items }}
 {{- $ingName := $.Values.app }}
 {{- if $item.name }}
-{{- if hasPrefix $.Values.app $item.name }}
+{{- if or (eq $item.name $.Values.app) (hasPrefix (printf "%s-" $.Values.app) $item.name) }}
 {{- $ingName = $item.name }}
 {{- else }}
 {{- $ingName = printf "%s-%s" $.Values.app $item.name }}
 {{- end }}
 {{- end }}
+{{- $ingName = $ingName | trunc 63 | trimSuffix "-" }}
+{{- if hasKey $seenNames $ingName }}
+{{- fail (printf "duplicate Ingress name %q generated from ingresses list" $ingName) }}
+{{- end }}
+{{- $_ := set $seenNames $ingName true }}
 {{- $ingHost := $item.host | default $defaultHost }}
-{{- $annotations := merge (deepCopy ($item.annotations | default dict)) (deepCopy ($.Values.ingress.annotations | default dict)) }}
+{{- $annotations := mergeOverwrite (deepCopy ($ingress.annotations | default dict)) (deepCopy ($item.annotations | default dict)) }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ $ingName }}
+  name: {{ $ingName | quote }}
   namespace: {{ include "abyss-app.namespace" $ }}
   labels:
     {{- include "abyss-app.labels" $ | nindent 4 }}
@@ -29,23 +39,25 @@ metadata:
     {{- toYaml $annotations | nindent 4 }}
   {{- end }}
 spec:
-  ingressClassName: {{ $.Values.ingress.className | default "nginx" }}
+  {{- if $ingress.className }}
+  ingressClassName: {{ $ingress.className | quote }}
+  {{- end }}
   rules:
-    - host: {{ $ingHost }}
+    - host: {{ $ingHost | quote }}
       http:
         paths:
-          - path: {{ $item.path | default "/" }}
+          - path: {{ $item.path | default "/" | quote }}
             pathType: {{ $item.pathType | default "Prefix" }}
             backend:
               service:
-                name: {{ $item.serviceName | default $.Values.app }}
+                name: {{ $item.serviceName | default $.Values.app | quote }}
                 port:
-                  number: {{ $item.servicePort | default $.Values.service.port }}
-  {{- if $.Values.ingress.tls.enabled }}
+                  number: {{ $item.servicePort | default $defaultSvcPort }}
+  {{- if $tls.enabled }}
   tls:
     - hosts:
-        - {{ $ingHost }}
-      secretName: {{ $tlsSecret }}
+        - {{ $ingHost | quote }}
+      secretName: {{ $tlsSecret | quote }}
   {{- end }}
 {{- end }}
 {{- end }}
